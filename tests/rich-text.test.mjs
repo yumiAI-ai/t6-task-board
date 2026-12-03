@@ -24,6 +24,23 @@ const runnerHtml = `<!doctype html>
   const check = (condition, message) => {
     if (!condition) throw new Error(message);
   };
+  const selectSubstring = (frame, editor, text) => {
+    const walker = frame.contentDocument.createTreeWalker(editor, frame.contentWindow.NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const start = node.nodeValue.indexOf(text);
+      if (start < 0) continue;
+      const range = frame.contentDocument.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + text.length);
+      const selection = frame.contentWindow.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      editor.dispatchEvent(new frame.contentWindow.MouseEvent('mouseup', { bubbles: true }));
+      return;
+    }
+    throw new Error('找不到要选择的文字：' + text);
+  };
   const openBoard = () => new Promise(resolve => {
     const frame = document.createElement('iframe');
     frame.src = '/index.html?test=' + Math.random();
@@ -73,6 +90,39 @@ const runnerHtml = `<!doctype html>
       check(/保留加粗/.test(reloaded.textContent), '刷新后必须保留文字');
       check(reloaded.querySelector('strong, b'), '刷新后必须保留加粗');
       check(reloaded.querySelector('span[style*="color"]'), '刷新后必须保留颜色');
+
+      const editorGroups = second.contentDocument.querySelectorAll('.rich-editor');
+      check(editorGroups.length === 2, '必须只有两组富文本工具栏');
+      editorGroups.forEach(group => {
+        check(group.querySelectorAll('.rich-toolbar').length === 1, '每个编辑框必须只有一个工具栏');
+        check(group.querySelectorAll('.rich-bold').length === 1, '每个工具栏必须有一个加粗按钮');
+        check(group.querySelectorAll('input.rich-color[type="color"]').length === 1, '每个工具栏必须有一个颜色选择器');
+      });
+      check(!second.contentDocument.querySelector('.week-label .rich-toolbar, .day .rich-toolbar'), '周记录和每日记录不能出现格式工具栏');
+
+      reloaded.textContent = 'Alpha Beta';
+      reloaded.dispatchEvent(new second.contentWindow.Event('input', { bubbles: true }));
+      selectSubstring(second, reloaded, 'Alpha');
+      const boldButton = reloaded.closest('.rich-editor').querySelector('.rich-bold');
+      boldButton.focus();
+      boldButton.click();
+      check(reloaded.querySelector('strong, b')?.textContent === 'Alpha', '加粗必须应用到之前选中的文字');
+
+      selectSubstring(second, reloaded, 'Beta');
+      const colorInput = reloaded.closest('.rich-editor').querySelector('.rich-color');
+      colorInput.focus();
+      colorInput.value = '#ff0000';
+      colorInput.dispatchEvent(new second.contentWindow.Event('change', { bubbles: true }));
+      check(reloaded.querySelector('span[style*="color"]')?.textContent === 'Beta', '颜色必须应用到之前选中的文字');
+      const formattedStored = localStorage.getItem('t6-board-todo-text') || '';
+      check(/<(strong|b)>Alpha<\\/(strong|b)>/i.test(formattedStored), '加粗结果必须保存');
+      check(/Beta/.test(formattedStored) && /color/i.test(formattedStored), '颜色结果必须保存');
+
+      second.remove();
+      const third = await openBoard();
+      const formattedReload = third.contentDocument.getElementById('globalTodo');
+      check(formattedReload.querySelector('strong, b')?.textContent === 'Alpha', '刷新后必须保留按钮添加的加粗');
+      check(formattedReload.querySelector('span[style*="color"]')?.textContent === 'Beta', '刷新后必须保留按钮添加的颜色');
 
       finish({ pass: true });
     } catch (error) {
