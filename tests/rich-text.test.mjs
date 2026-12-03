@@ -41,6 +41,16 @@ const runnerHtml = `<!doctype html>
     }
     throw new Error('找不到要选择的文字：' + text);
   };
+  const placeCaretAtEnd = (frame, editor) => {
+    editor.focus();
+    const range = frame.contentDocument.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    const selection = frame.contentWindow.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    editor.dispatchEvent(new frame.contentWindow.MouseEvent('mouseup', { bubbles: true }));
+  };
   const openBoard = () => new Promise(resolve => {
     const frame = document.createElement('iframe');
     frame.src = '/index.html?test=' + Math.random();
@@ -117,6 +127,26 @@ const runnerHtml = `<!doctype html>
       const formattedStored = localStorage.getItem('t6-board-todo-text') || '';
       check(/<(strong|b)>Alpha<\\/(strong|b)>/i.test(formattedStored), '加粗结果必须保存');
       check(/Beta/.test(formattedStored) && /color/i.test(formattedStored), '颜色结果必须保存');
+
+      const doneEditor = second.contentDocument.getElementById('globalDone');
+      doneEditor.textContent = 'Start';
+      doneEditor.dispatchEvent(new second.contentWindow.Event('input', { bubbles: true }));
+      placeCaretAtEnd(second, doneEditor);
+      const doneBold = doneEditor.closest('.rich-editor').querySelector('.rich-bold');
+      doneBold.focus();
+      doneBold.click();
+      second.contentDocument.execCommand('insertText', false, 'Z');
+      doneEditor.dispatchEvent(new second.contentWindow.Event('input', { bubbles: true }));
+      check(doneEditor.querySelector('strong, b')?.textContent === 'Z', '未选中文字时，加粗必须应用到接下来输入的文字');
+
+      doneEditor.textContent = '';
+      doneEditor.dispatchEvent(new second.contentWindow.Event('input', { bubbles: true }));
+      placeCaretAtEnd(second, doneEditor);
+      const pasteEvent = new second.contentWindow.Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(pasteEvent, 'clipboardData', { value: { getData: type => type === 'text/plain' ? '<b>粘贴内容</b>' : '<b>粘贴内容</b>' } });
+      doneEditor.dispatchEvent(pasteEvent);
+      check(doneEditor.textContent === '<b>粘贴内容</b>', '粘贴必须保留文字内容');
+      check(!doneEditor.querySelector('b'), '粘贴的 HTML 不能变成可执行格式');
 
       second.remove();
       const third = await openBoard();
